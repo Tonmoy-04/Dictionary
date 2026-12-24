@@ -47,6 +47,7 @@ export default function Dictionary() {
 
     setLookupLoading(true)
     setLookupMessage('')
+    setLookupSource('')
     setLookupResult(undefined)
     try {
       const existing = words.find((word) => normalizeLookupWord(word.word) === normalized)
@@ -63,8 +64,9 @@ export default function Dictionary() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ word: lookupQuery.trim() }),
       })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error || 'Dictionary lookup failed')
+      const contentType = response.headers.get('content-type') || ''
+      const payload = contentType.includes('application/json') ? await response.json() : null
+      if (!response.ok) throw new Error(payload?.error || 'Dictionary lookup failed')
 
       const entry = payload.entry as Record<string, unknown>
       const stableId = String(entry.id || `ai-${normalized.replace(/[^a-z0-9]+/g, '-')}`)
@@ -102,6 +104,7 @@ export default function Dictionary() {
       const previous = Array.isArray(previousSetting?.value) ? previousSetting.value as string[] : []
       await db.settings.put({ key: 'aiLookupHistory', value: [normalized, ...previous].filter((value, index, array) => array.indexOf(value) === index).slice(0, 20) })
     } catch (error) {
+      setLookupSource('Gemini')
       setLookupMessage(error instanceof Error ? error.message : 'AI lookup failed')
     } finally {
       setLookupLoading(false)

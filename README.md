@@ -1,77 +1,70 @@
 # BCS Vocabulary Master
 
-An offline-first English-Bangla vocabulary PWA for BCS and IELTS preparation.
+Offline-first English-Bangla vocabulary PWA for BCS and IELTS preparation.
 
-## AI vocabulary backend
+## Stack
 
-The project includes an Express/Google Gemini/PostgreSQL backend under `server/`. The browser never receives `GEMINI_API_KEY`. Configure `DATABASE_URL`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_SECRET`, batch limits, and optional category settings in Render. The default model is `gemini-2.5-flash-lite` for economical free-tier operation.
-
-```powershell
-npm run server:start
-npm run generation:once
-npm test
-```
-
-The AI dashboard is available at `/ai-vocabulary`. It retrieves live backend status, history, and settings. Automatic weekly Gemini generation publishes 300 words with a 90/75/60/45/30 category distribution. The dashboard also reports A-Z and rolling four-week coverage.
-
-## AI Dictionary Lookup
-
-In Dictionary, enter an English word and press Search or Enter. The app searches IndexedDB first and makes no Gemini request for an existing word. Missing words call `POST /api/dictionary/lookup`; Gemini results are validated, cached, saved into PostgreSQL, and synchronized incrementally into IndexedDB. Saved words initially have no learning record and therefore appear as New. Search history is stored locally. Lookup throttling is controlled by `LOOKUP_REQUESTS_PER_MINUTE`. Vocabulary sync uses incremental `since` and cursor parameters and adds entries to IndexedDB without overwriting existing records or learning status.
-
-API details are in [API.md](API.md). Render setup is in [DEPLOYMENT.md](DEPLOYMENT.md).
-
-## Technologies
-
-React, TypeScript, Vite, Tailwind CSS, React Router, Lucide, Dexie/IndexedDB, Recharts, and Vite PWA.
+- React, TypeScript, Vite, Tailwind CSS, Dexie/IndexedDB
+- Cloudflare Workers and Static Assets
+- Cloudflare D1
+- Google Gemini API
+- Cloudflare Cron Triggers
 
 ## Local development
-
-Requires Node.js 20 or newer.
 
 ```powershell
 npm install
 npm run dev
 npm run lint
 npm run build
-npm run preview
+npm test
+npm run cf:dev
 ```
 
-Open `http://localhost:5173` for development or `http://localhost:4173` for the production preview.
+Copy `.dev.vars.example` to `.dev.vars` for local Gemini and admin settings.
 
-## Render deployment
+## Cloudflare deployment
 
-The repository includes `render.yaml` configured for:
+```powershell
+npx wrangler login
+npx wrangler d1 create bcs-vocabulary-master
+npm run cf:migrate
+npm run cf:deploy
+```
 
-- A Node Render Web Service serving the PWA and `/api/*` endpoints
-- A PostgreSQL database
-- A weekly UTC Cron Job at `0 3 * * 0`
-- Build command: `npm install && npm run build`
-- Start command: `npm run server:start`
-- SPA routes fall back to `index.html`
-- The service worker, manifest, and hashed assets receive production cache headers
+Copy the D1 database ID into `wrangler.jsonc`. Set secrets:
 
-Full steps are available in [DEPLOYMENT.md](DEPLOYMENT.md).
+```powershell
+npx wrangler secret put GEMINI_API_KEY
+npx wrangler secret put ADMIN_SECRET
+```
 
-## Android installation
+The configured Cron Trigger runs at Sunday 03:00 UTC. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
-Open the deployed HTTPS URL in Chrome. The app displays an **Install App** button when Chromium provides the install prompt. The browser menu can also be used for Install app or Add to Home screen. Android-installed PWAs open in standalone mode and work offline after the first successful visit.
+## AI generation
 
-## iPhone and iPad installation
+Automatic generation publishes 300 words weekly: BCS 90, IELTS 75, Academic 60, Synonyms/confusables 45, Advanced English 30. Generation is bounded, resumable, idempotent, and stored in D1. Gemini free-tier availability is not guaranteed.
 
-Open the HTTPS URL in Safari, tap Share, select **Add to Home Screen**, confirm the name, and tap Add. Open the app from the Home Screen. iOS Safari does not provide Android's browser install event, so installation is explained with an in-app guide.
+## AI dictionary lookup
 
-## Offline support and data
+Dictionary searches IndexedDB first. A missing word is looked up through `/api/dictionary/lookup`, validated, automatically saved to D1, and synchronized into IndexedDB. Successful results are cached and lookup requests are throttled.
 
-The app shell, generated JavaScript/CSS, icons, service worker, seeded vocabulary, and IndexedDB records are intended to remain available offline after the first successful online visit. Learning status, favorites, test history, and settings are stored only in IndexedDB and survive browser refreshes and application updates.
+## Offline data
 
-Use Profile > Export backup to download progress and vocabulary. Restore backup accepts the exported JSON or a JSON array of vocabulary entries. Duplicate vocabulary IDs are merged; malformed JSON is rejected.
+Learning status, favorites, notes, test history, settings, downloaded words, and AI lookup history remain in IndexedDB. Online synchronization uses timestamps to avoid replacing newer progress with stale remote updates.
 
-## GitHub Pages
+## API
 
-Set Vite's `base` to `/YOUR_REPOSITORY_NAME/` for repository-subpath deployment and deploy the `dist` directory over HTTPS.
+See [API.md](API.md).
+
+## Installation
+
+Android: open the deployed HTTPS URL in Chrome and use Install App or the browser install menu.
+
+iPhone/iPad: open in Safari, tap Share, choose Add to Home Screen, confirm, and tap Add.
 
 ## Known limitations
 
-- iOS installation and many PWA install checks must be verified on a physical device.
-- The BCS timer uses 10 minutes for each BCS run; a custom server-backed scoring configuration is not included.
-- Test question generation is local and deterministic per available vocabulary pool.
+- Gemini credentials and D1 are required for live AI generation and lookup.
+- Physical iPhone/Android installation requires a deployed HTTPS domain.
+- Gemini free-tier quota can pause generation.

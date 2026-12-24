@@ -1,50 +1,52 @@
-# Deploy BCS Vocabulary Master to Render
+# Deploy BCS Vocabulary Master to Cloudflare
 
-## 1. Create the PostgreSQL database
+## 1. Install and configure Wrangler
 
-Option A: use `render.yaml` Blueprint, which creates `bcs-vocabulary-db` and injects `DATABASE_URL`.
+```powershell
+npm install
+npx wrangler login
+npx wrangler d1 create bcs-vocabulary-master
+```
 
-Option A is preferred. Alternatively, in Render create a PostgreSQL database manually, then set `DATABASE_URL` and `DATABASE_SSL=true` on the web and Cron services.
+Copy the returned D1 database ID into `wrangler.jsonc`.
 
-## 2. Configure environment variables
+## 2. Apply migrations
 
-Set these on the web and Cron services:
+```powershell
+npm run cf:migrate:local
+npm run cf:migrate
+```
 
-- `GEMINI_API_KEY`: server-only Google Gemini API key.
-- `GEMINI_MODEL`: free-tier economical model, default `gemini-2.5-flash-lite`.
-- `GEMINI_REQUEST_LIMIT_PER_JOB=100`
-- `GEMINI_MAX_ESTIMATED_COST_USD=0` for free-tier operation.
-- `GENERATION_BATCH_SIZE=8`
-- `GENERATION_MAX_RETRIES=12`
-- `GENERATION_TARGETS_JSON`: 90/75/60/45/30 category distribution.
-- `LOOKUP_REQUESTS_PER_MINUTE=10`: backend dictionary lookup throttle.
+For a one-time existing PostgreSQL export, use `npm run cf:import -- postgres-export.json`, which generates `migrations/import-postgres-data.sql`; review and apply it with `npx wrangler d1 execute bcs-vocabulary-master --remote --file=migrations/import-postgres-data.sql`.
 
-Migration `003_dictionary_lookup.sql` creates lookup cache and usage tables. Run migrations at web-service startup. Existing PostgreSQL and IndexedDB learning data remain preserved.- `ADMIN_SECRET`: protected manual generation and existing-vocabulary registration.
-- `DATABASE_URL`: Render PostgreSQL connection string.
-- `DATABASE_SSL=true`
-- `GENERATION_BATCH_SIZE=20`
-- `GENERATION_MAX_RETRIES=20`
-- `GENERATION_TARGETS_JSON`: optional JSON category distribution.
+## 3. Configure secrets
 
-Never commit real keys. Use `.env.example` locally and Render Environment settings in production.
+```powershell
+npx wrangler secret put GEMINI_API_KEY
+npx wrangler secret put ADMIN_SECRET
+```
 
-## 3. Deploy the Blueprint
+Optionally set `GEMINI_MODEL`, lookup throttling, and generation batch limits in `wrangler.jsonc` vars.
 
-Push the repository to GitHub or GitLab, then open Render and select **New > Blueprint**. Connect the repository. Render creates:
+## 4. Build and deploy
 
-- `bcs-vocabulary-master`: Node Web Service on port `PORT`.
-- `bcs-vocabulary-weekly-generator`: Cron Job.
-- `bcs-vocabulary-db`: PostgreSQL database.
+```powershell
+npm run cf:deploy
+```
 
-The web service runs `npm install && npm run build`, starts with `npm run server:start`, serves `dist`, and runs migrations at startup.
+Cloudflare serves the Vite PWA and `/api/*` routes from the same Worker deployment. Static Assets provide SPA fallback.
 
-## 4. Cron schedule
+The Cron Trigger is `0 3 * * 0` (Sunday 03:00 UTC).
 
-The cron schedule is `0 3 * * 0`, meaning 03:00 UTC every Sunday. The Cron Job runs `npm run generation:once`.
+## 5. Local development
 
-Because jobs use an ISO-week id and PostgreSQL job rows, reruns do not publish duplicates. A running or completed job is not started again as an independent concurrent job.
+```powershell
+npm run cf:dev
+```
 
-## 5. Verify production
+Copy `.dev.vars.example` to `.dev.vars` and set local secrets.
+
+## 6. Verify production
 
 Before installing the PWA, verify:
 
@@ -61,20 +63,9 @@ Before installing the PWA, verify:
 
 Open `/ai-vocabulary` and confirm status is returned by the backend, not mock data.
 
-## 6. Manual generation
-
-Open `/ai-vocabulary` and choose **Run Generation Now**. Enter `ADMIN_SECRET` in the prompt. The browser sends it only to the protected backend endpoint for that session and does not store it in source code.
-
 ## 7. Android and iOS installation
 
-Android: open the Render HTTPS URL in Chrome and use Install App or Chrome's install menu.
+Android: open the deployed HTTPS URL in Chrome and use Install App or Chrome's install menu.
 
 iPhone/iPad: open in Safari, tap Share, choose Add to Home Screen, confirm, and tap Add.
 
-## 8. Existing-vocabulary registration
-
-On the initial deployed backend, register an existing/imported dictionary snapshot through the protected `/api/vocabulary/register-existing` endpoint. This prevents generation from duplicating existing/imported headwords. Incremental PWA synchronization uses stable IDs and never overwrites existing IndexedDB records.
-
-## 9. Offline validation
-
-Load once over HTTPS. Open Dictionary and one test mode, then disable the network and reload a deep route such as `/test`. IndexedDB, the cached app shell, and generated vocabulary must remain usable. Learning updates remain queued in IndexedDB and synchronize when connectivity returns.

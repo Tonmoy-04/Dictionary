@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bcs-vocabulary-master",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-24",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "bcs-vocabulary-master",
+      "database_id": "b60826d0-2ecd-499e-8a0a-70fe4569a9e5"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 3 * * 0"]
+  }
+}

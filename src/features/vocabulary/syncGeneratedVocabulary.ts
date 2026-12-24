@@ -60,6 +60,34 @@ export async function syncGeneratedVocabulary() {
   return { synced, offline: false }
 }
 
+export async function syncTestHistory() {
+  if (!navigator.onLine) return { synced: 0, offline: true }
+  const tests = await db.tests.toArray()
+  if (!tests.length) return { synced: 0, offline: false }
+  const deviceSetting = await db.settings.get('deviceId')
+  const deviceId = typeof deviceSetting?.value === 'string' ? deviceSetting.value : 'local-device'
+  const response = await fetch('/api/test-history/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deviceId, tests }),
+  })
+  if (!response.ok) throw new Error(`Test history sync failed: ${response.status}`)
+  return { synced: tests.length, offline: false }
+}
+
+export async function syncAppSettings() {
+  if (!navigator.onLine) return { synced: 0, offline: true }
+  const settings = await db.settings.toArray()
+  if (!settings.length) return { synced: 0, offline: false }
+  const response = await fetch('/api/settings/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ settings }),
+  })
+  if (!response.ok) throw new Error(`Settings sync failed: ${response.status}`)
+  return { synced: settings.length, offline: false }
+}
+
 export async function syncLearningQueue() {
   if (!navigator.onLine) return { synced: 0, offline: true }
   const queue = await db.syncQueue.toArray()

@@ -1,6 +1,6 @@
 # AI Vocabulary API
 
-All browser application routes and API routes are served by the Node web service.
+All browser application routes and API routes are served by the Cloudflare Worker and Static Assets binding.
 
 ## Public endpoints
 
@@ -25,6 +25,6 @@ Administrative endpoints require `Authorization: Bearer <ADMIN_SECRET>` or `X-Ad
 
 ## Generation data
 
-The generator stores completed and in-progress jobs in PostgreSQL. Batches, statistics, published words, and learning updates are separate persisted records.
+The generator stores completed and in-progress jobs in D1. Batches, statistics, published words, and learning updates are separate persisted records.
 
 Gemini credentials remain server-only. The frontend contains no API key or provider SDK. The status endpoint also reports Gemini token usage, estimated cost, quota state, and category/A-Z coverage.

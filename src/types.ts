@@ -47,6 +47,8 @@ export interface LearningRecord {
   difficultCount: number
   nextReview: number
   lastReviewed?: number
+  learnedAt?: number
+  notes?: string
   updatedAt: number
 }
 
