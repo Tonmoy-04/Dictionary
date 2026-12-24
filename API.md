@@ -19,6 +19,8 @@ All browser application routes and API routes are served by the Cloudflare Worke
 
 Administrative endpoints require `Authorization: Bearer <ADMIN_SECRET>` or `X-Admin-Secret: <ADMIN_SECRET>`.
 
+- `POST /api/admin/curate-seed-batch` - protected 20-word Gemini curation batch for the initial curated replacement collection.
+- `POST /api/admin/finalize-curated-seed` - remove only legacy `Seed` source rows after at least 800 curated entries are validated.
 - `POST /api/admin/generate` - trigger or resume the current weekly job.
 - `POST /api/generate/cron` - protected cron entry point.
 - `POST /api/vocabulary/register-existing` - register existing/imported vocabulary for duplicate detection. Request: `{ entries: [...] }`.

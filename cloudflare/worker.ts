@@ -7,6 +7,7 @@ export interface Env {
   GEMINI_API_KEY: string
   GEMINI_MODEL?: string
   ADMIN_SECRET: string
+  CURATION_TOKEN?: string
   ALLOWED_ORIGINS?: string
   LOOKUP_REQUESTS_PER_MINUTE?: string
   GENERATION_BATCH_SIZE?: string
@@ -119,6 +120,51 @@ async function geminiGenerate(env: Env, prompt: string, schema: unknown) {
       totalTokens: Number(usage.totalTokenCount || 0),
     },
   }
+}
+
+function curatedSchema() {
+  return {
+    type: 'object',
+    properties: {
+      entries: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            word: { type: 'string' },
+            pronunciation: { type: 'string' },
+            partOfSpeech: { type: 'string' },
+            banglaMeanings: { type: 'array', items: { type: 'string' } },
+            banglaExplanation: { type: 'string' },
+            definition: { type: 'string' },
+            example: { type: 'string' },
+            exampleBangla: { type: 'string' },
+            synonyms: { type: 'array', items: { type: 'string' } },
+            antonyms: { type: 'array', items: { type: 'string' } },
+            forms: { type: 'array', items: { type: 'string' } },
+            difficulty: { type: 'string' },
+            category: { type: 'string' },
+            aiQuality: { type: 'integer' },
+            usageNotes: { type: 'string' },
+            source: { type: 'string' },
+          },
+        },
+      },
+    },
+  }
+}
+
+function validateCuratedEntry(entry: any) {
+  if (!entry || typeof entry !== 'object') return false
+  if (!/^[A-Za-z][A-Za-z -]{1,79}$/.test(String(entry.word || '').trim())) return false
+  if (!Array.isArray(entry.banglaMeanings) || entry.banglaMeanings.length === 0) return false
+  if (!entry.banglaMeanings.every((meaning: unknown) => typeof meaning === 'string' && /[\u0980-\u09FF]/.test(meaning))) return false
+  if (typeof entry.banglaExplanation !== 'string' || !/[\u0980-\u09FF]/.test(entry.banglaExplanation)) return false
+  if (typeof entry.definition !== 'string' || entry.definition.length < 25) return false
+  if (typeof entry.example !== 'string' || entry.example.length < 30) return false
+  if (typeof entry.exampleBangla !== 'string' || !/[\u0980-\u09FF]/.test(entry.exampleBangla)) return false
+  if (!Number.isInteger(entry.aiQuality) || entry.aiQuality < 85) return false
+  return true
 }
 
 function lookupSchema() {
@@ -380,6 +426,56 @@ export default {
       }
       return json({ registered }, 200, cors)
     }
+    if (url.pathname === '/api/admin/curate-seed-batch' && request.method === 'POST') {
+      const token = request.headers.get('X-Curation-Token')
+      if (!env.CURATION_TOKEN || token !== env.CURATION_TOKEN) return json({ error: 'Unauthorized' }, 401, cors)
+      const body = await request.json().catch(() => null) as { words?: string[]; batchIndex?: number } | null
+      const words = Array.isArray(body?.words) ? body.words.slice(0, 20).map((word) => String(word).trim()).filter(Boolean) : []
+      if (!words.length) return json({ error: 'words are required' }, 400, cors)
+
+      const prompt = `Create exactly ${words.length} high-quality English dictionary entries for serious BCS and IELTS preparation. Words: ${words.join(', ')}. Use real educational meanings, natural Bangla meanings and explanations, realistic examples, accurate Bangla translations, useful synonyms and contextual distinction. Do not include filler, archaic low-utility entries or placeholder Bangla. Return JSON {"entries":[...]}.`
+      try {
+        const response = await geminiGenerate(env, prompt, curatedSchema())
+        const entries = (response.parsed.entries || []).filter((entry: any) => {
+          if (!validateCuratedEntry(entry)) return false
+          return words.some((word) => normalizeWord(String(entry.word)) === normalizeWord(word))
+        })
+
+        let accepted = 0
+        const rejected = (response.parsed.entries?.length || 0) - entries.length
+        for (const entry of entries) {
+          const word = String(entry.word).trim().replace(/\s+/g, ' ')
+          const normalized = normalizeWord(word)
+          const existing = await env.DB.prepare('SELECT source FROM vocabulary WHERE normalized_word=?').bind(normalized).first<{ source: string }>()
+          if (existing?.source && ['AI Generated', 'Imported', 'Curated Seed'].includes(existing.source)) continue
+          const id = stableId(word)
+          const payload = { ...entry, id, word, source: 'Curated Seed', generationDate: new Date().toISOString() }
+          await env.DB.prepare(`INSERT INTO vocabulary(id,normalized_word,word,payload,category,difficulty,confidence,source,letter,generation_week)
+            VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(normalized_word) DO UPDATE SET
+            payload=excluded.payload,word=excluded.word,category=excluded.category,difficulty=excluded.difficulty,confidence=excluded.confidence,
+            source='Curated Seed',letter=excluded.letter,generation_week=excluded.generation_week,updated_at=CURRENT_TIMESTAMP`).bind(id, normalized, word, JSON.stringify(payload), String(entry.category), String(entry.difficulty), Number(entry.aiQuality), 'Curated Seed', normalized[0].toUpperCase(), null).run()
+          accepted++
+        }
+        await env.DB.prepare(`INSERT INTO generation_jobs(id,week_id,status,target,provider) VALUES(?,?,?,?,?) ON CONFLICT(week_id) DO UPDATE SET status='running',provider='Gemini'`).bind(`curated-${isoWeek()}`, isoWeek(), 'running', 800, 'Gemini').run()
+        await env.DB.prepare(`INSERT INTO generation_batches(job_id,batch_number,category,letter,requested,generated,validated,rejected,duplicate_count)
+          VALUES(?,?,?,?,?,?,?,?,?)`).bind(`curated-${isoWeek()}`, 1, 'Curated replacement', '', words.length, response.parsed.entries?.length || 0, entries.length, rejected, 0).run()
+        return json({ accepted, rejected, entries }, 200, cors)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Gemini curation failed'
+        return json({ error: message }, /429|quota/i.test(message) ? 429 : 503, cors)
+      }
+    }
+
+    if (url.pathname === '/api/admin/finalize-curated-seed' && request.method === 'POST') {
+      const token = request.headers.get('X-Curation-Token')
+      if (!env.CURATION_TOKEN || token !== env.CURATION_TOKEN) return json({ error: 'Unauthorized' }, 401, cors)
+      const result = await env.DB.prepare("SELECT COUNT(*) AS count FROM vocabulary WHERE source='Curated Seed'").first<{ count: number }>()
+      const count = Number(result?.count || 0)
+      if (count < 800) return json({ error: `Only ${count} curated entries exist; replacement was not finalized.` }, 409, cors)
+      await env.DB.prepare("DELETE FROM vocabulary WHERE source='Seed'").run()
+      return json({ finalized: true, curatedCount: count }, 200, cors)
+    }
+
     if (url.pathname === '/api/admin/generate' && request.method === 'POST') {
       if (!requireAdmin(request, env)) return json({ error: 'Unauthorized' }, 401, cors)
       return boundedGeneration(env)

@@ -17,7 +17,8 @@
     "seed:generate": "node scripts/generate-1000-seed.mjs",
     "seed:validate": "tsx cloudflare/test/seed.test.ts",
     "seed:d1:local": "wrangler d1 migrations apply bcs-vocabulary-master --local -y",
-    "seed:d1:remote": "wrangler d1 migrations apply bcs-vocabulary-master --remote -y"
+    "seed:d1:remote": "wrangler d1 migrations apply bcs-vocabulary-master --remote -y",
+    "curate:800": "node scripts/curate-800-via-gemini.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
