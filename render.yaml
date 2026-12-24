@@ -1,0 +1,75 @@
+databases:
+  - name: bcs-vocabulary-db
+    databaseName: bcs_vocabulary
+    plan: free
+
+services:
+  - type: web
+    name: bcs-vocabulary-master
+    runtime: node
+    buildCommand: npm install && npm run build
+    startCommand: npm run server:start
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bcs-vocabulary-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash-lite
+      - key: ADMIN_SECRET
+        sync: false
+      - key: LOOKUP_REQUESTS_PER_MINUTE
+        value: 10
+      - key: GENERATION_BATCH_SIZE
+        value: 8
+      - key: GENERATION_MAX_RETRIES
+        value: 12
+      - key: GEMINI_REQUEST_LIMIT_PER_JOB
+        value: 100
+      - key: GEMINI_MAX_ESTIMATED_COST_USD
+        value: 0
+      - key: GEMINI_ESTIMATED_COST_PER_1M_INPUT
+        value: 0
+      - key: GEMINI_ESTIMATED_COST_PER_1M_OUTPUT
+        value: 0
+      - key: GENERATION_TARGETS_JSON
+        value: '{"BCS and Bangladesh competitive exams":90,"Advanced IELTS vocabulary":75,"Academic vocabulary":60,"Synonyms, antonyms and commonly confused words":45,"Advanced English":30}'
+
+  - type: cron
+    name: bcs-vocabulary-weekly-generator
+    runtime: node
+    schedule: 0 3 * * 0
+    buildCommand: npm install
+    startCommand: npm run generation:once
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bcs-vocabulary-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash-lite
+      - key: LOOKUP_REQUESTS_PER_MINUTE
+        value: 10
+      - key: GENERATION_BATCH_SIZE
+        value: 8
+      - key: GENERATION_MAX_RETRIES
+        value: 12
+      - key: GEMINI_REQUEST_LIMIT_PER_JOB
+        value: 100
+      - key: GEMINI_MAX_ESTIMATED_COST_USD
+        value: 0
+      - key: GEMINI_ESTIMATED_COST_PER_1M_INPUT
+        value: 0
+      - key: GEMINI_ESTIMATED_COST_PER_1M_OUTPUT
+        value: 0
+      - key: GENERATION_TARGETS_JSON
+        value: '{"BCS and Bangladesh competitive exams":90,"Advanced IELTS vocabulary":75,"Academic vocabulary":60,"Synonyms, antonyms and commonly confused words":45,"Advanced English":30}'
