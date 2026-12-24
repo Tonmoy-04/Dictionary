@@ -13,10 +13,15 @@
     "cf:deploy": "npm run build && wrangler deploy",
     "cf:migrate": "wrangler d1 migrations apply bcs-vocabulary-master",
     "cf:migrate:local": "wrangler d1 migrations apply bcs-vocabulary-master --local",
-    "cf:import": "node scripts/import-postgres-export.mjs"
+    "cf:import": "node scripts/import-postgres-export.mjs",
+    "seed:generate": "node scripts/generate-1000-seed.mjs",
+    "seed:validate": "tsx cloudflare/test/seed.test.ts",
+    "seed:d1:local": "wrangler d1 migrations apply bcs-vocabulary-master --local -y",
+    "seed:d1:remote": "wrangler d1 migrations apply bcs-vocabulary-master --remote -y"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
+    "@vitalets/google-translate-api": "^9.2.1",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "lucide-react": "^1.96.0",
@@ -24,7 +29,8 @@
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8",
     "recharts": "^3.11.3",
-    "tsx": "^4.23.16"
+    "tsx": "^4.23.16",
+    "wordnet": "^2.0.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",

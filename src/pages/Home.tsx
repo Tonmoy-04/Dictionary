@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowRight, BookOpenCheck, Bookmark, GraduationCap, Play } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -10,6 +11,16 @@ export default function Home() {
   const learned = learning.filter((item) => item.status === 'Learned').length
   const learningCount = learning.filter((item) => item.status === 'Learning').length
   const completion = words.length ? Math.round((learned / words.length) * 100) : 0
+  const [weekly, setWeekly] = useState({ target: 300, published: 0, remaining: 300 })
+  useEffect(() => {
+    fetch('/api/ai/status').then((response) => response.ok ? response.json() : null).then((status) => {
+      if (status) {
+        const target = Number(status.target || 300)
+        const published = Number(status.published || 0)
+        setWeekly({ target, published, remaining: Math.max(0, target - published) })
+      }
+    }).catch(() => undefined)
+  }, [])
   const dayIndex = words.length ? 0 : 0
   const featured = words[dayIndex]
 
@@ -49,6 +60,12 @@ export default function Home() {
           <Link to="/test" className="action-card"><span className="icon-box gold"><GraduationCap size={20} /></span><div><strong>BCS test</strong><small>Exam preparation</small></div></Link>
           <Link to="/test" className="action-card"><span className="icon-box teal"><Bookmark size={20} /></span><div><strong>IELTS test</strong><small>Advanced contexts</small></div></Link>
         </div>
+      </section>
+
+      <section className="progress-card weekly-card">
+        <div className="section-heading"><h2>Weekly vocabulary goal</h2><span>{weekly.published}/{weekly.target}</span></div>
+        <div className="progress-track"><div style={{ width: `${weekly.target ? Math.min(100, (weekly.published / weekly.target) * 100) : 0}%` }} /></div>
+        <div className="progress-meta"><span>{weekly.remaining} remaining</span><Link to="/dictionary">Continue learning</Link></div>
       </section>
 
       <section className="progress-card">

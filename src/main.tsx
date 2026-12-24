@@ -2,11 +2,12 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
-import { seedIfEmpty } from './database/db'
-import { seedVocabulary } from './database/seed'
+import { mergeSeedVocabulary } from './database/db'
 import { syncAppSettings, syncGeneratedVocabulary, syncLearningQueue, syncTestHistory } from './features/vocabulary/syncGeneratedVocabulary'
 
-seedIfEmpty(seedVocabulary).catch(console.error)
+fetch('/data/vocabulary-1000.json').then((response) => response.ok ? response.json() : []).then((entries) => {
+  if (Array.isArray(entries)) mergeSeedVocabulary(entries as never[]).catch(console.error)
+}).catch(console.error)
 syncGeneratedVocabulary().catch(console.error)
 syncLearningQueue().catch(console.error)
 syncTestHistory().catch(console.error)

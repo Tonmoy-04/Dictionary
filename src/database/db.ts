@@ -24,6 +24,14 @@ export class VocabularyDatabase extends Dexie {
 
 export const db = new VocabularyDatabase()
 
+export async function mergeSeedVocabulary(words: VocabularyWord[]) {
+  await db.transaction('rw', db.vocabulary, async () => {
+    for (const word of words) {
+      if (!(await db.vocabulary.get(word.id))) await db.vocabulary.add(word)
+    }
+  })
+}
+
 export async function seedIfEmpty(words: VocabularyWord[]) {
   await db.transaction('rw', db.vocabulary, async () => {
     for (const word of words) {

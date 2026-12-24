@@ -10,14 +10,22 @@ npx wrangler d1 create bcs-vocabulary-master
 
 Copy the returned D1 database ID into `wrangler.jsonc`.
 
-## 2. Apply migrations
+## 2. Apply migrations and the initial 1,000-word seed
 
 ```powershell
 npm run cf:migrate:local
 npm run cf:migrate
+npm run seed:d1:local
+npm run seed:d1:remote
 ```
 
 For a one-time existing PostgreSQL export, use `npm run cf:import -- postgres-export.json`, which generates `migrations/import-postgres-data.sql`; review and apply it with `npx wrangler d1 execute bcs-vocabulary-master --remote --file=migrations/import-postgres-data.sql`.
+
+The remote seed migration is idempotent and preserves existing learning and test tables. Verify with:
+
+```powershell
+npx wrangler d1 execute bcs-vocabulary-master --remote --command "SELECT COUNT(*) AS total,COUNT(DISTINCT normalized_word) AS unique_words FROM vocabulary;"
+```
 
 ## 3. Configure secrets
 

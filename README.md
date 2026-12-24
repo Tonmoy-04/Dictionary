@@ -41,6 +41,12 @@ npx wrangler secret put ADMIN_SECRET
 
 The configured Cron Trigger runs at Sunday 03:00 UTC. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
+## Initial vocabulary seed
+
+The repository includes a 1,000-entry seed JSON at `public/data/vocabulary-1000.json` and an idempotent D1 migration at `migrations/0002_seed_initial_1000.sql`. It is not counted against the 300-word weekly AI generation target.
+
+Category totals: BCS 300, IELTS 250, Academic 180, Confusables 150, Advanced 120. The seed covers all 26 letters and uses `ON CONFLICT(normalized_word) DO NOTHING`.
+
 ## AI generation
 
 Automatic generation publishes 300 words weekly: BCS 90, IELTS 75, Academic 60, Synonyms/confusables 45, Advanced English 30. Generation is bounded, resumable, idempotent, and stored in D1. Gemini free-tier availability is not guaranteed.
