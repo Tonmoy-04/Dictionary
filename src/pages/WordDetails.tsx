@@ -2,6 +2,14 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowLeft, ChevronLeft, ChevronRight, Heart } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { db, setWordStatus, toggleFavorite } from '../database/db'
+import type { VocabularyWord } from '../types'
+
+function MeaningStatus({ word }: { word: VocabularyWord }) {
+  const meanings = (word.banglaMeanings || []).filter((meaning) => !['বাংলা অর্থ', 'Meaning unavailable', 'N/A', 'NAN', ''].includes(meaning.trim()))
+  return meanings.length
+    ? <p className="bangla hero-bangla">{meanings.join(', ')}</p>
+    : <p className="bangla hero-bangla pending-meaning">বাংলা অর্থ যাচাই করা হচ্ছে</p>
+}
 
 export default function WordDetails() {
   const { id } = useParams()
@@ -16,7 +24,7 @@ export default function WordDetails() {
   return (
     <div className="page detail-page">
       <div className="detail-toolbar"><button className="icon-button" onClick={() => navigate(-1)}><ArrowLeft size={20} /></button><button className={`icon-button ${record?.favorite ? 'favorite' : ''}`} onClick={() => toggleFavorite(word.id)}><Heart size={20} fill={record?.favorite ? 'currentColor' : 'none'} /></button></div>
-      <section className="word-hero"><span className="difficulty">{word.difficulty}</span><h1>{word.word}</h1><p>{word.pronunciation} · {word.partOfSpeech}</p><p className="bangla hero-bangla">{word.banglaMeanings.join(', ')}</p></section>
+      <section className="word-hero"><span className="difficulty">{word.difficulty}</span><h1>{word.word}</h1><p>{word.pronunciation} · {word.partOfSpeech}</p><MeaningStatus word={word} /></section>
       <section className="detail-card"><h2>Definition</h2><p>{word.definition}</p></section>
       <section className="detail-card"><h2>Example</h2><blockquote>{word.example}<span className="bangla">{word.exampleBangla}</span></blockquote></section>
       <section className="detail-card"><h2>Synonyms & antonyms</h2><div className="chip-section"><div>{word.synonyms.map((item) => <span className="chip teal" key={item}>{item}</span>)}</div><div>{word.antonyms.map((item) => <span className="chip gold" key={item}>{item}</span>)}</div></div></section>

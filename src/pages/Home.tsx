@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowRight, BookOpenCheck, Bookmark, GraduationCap, Play } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { db } from '../database/db'
+import { meaningfulBanglaMeanings } from '../utils/vocabularyQuality'
 
 export default function Home() {
   const words = useLiveQuery(() => db.vocabulary.toArray(), []) ?? []
@@ -45,7 +46,7 @@ export default function Home() {
         <section className="daily-card">
           <div className="daily-heading"><div><span className="eyebrow">Daily word</span><h2>{featured.word}</h2></div><span className="difficulty">{featured.difficulty}</span></div>
           <p className="pronunciation">{featured.pronunciation} · {featured.partOfSpeech}</p>
-          <p className="bangla daily-bangla">{featured.banglaMeanings.join(', ')}</p>
+          <p className="bangla daily-bangla">{meaningfulBanglaMeanings(featured.banglaMeanings).join(', ') || 'বাংলা অর্থ যাচাই করা হচ্ছে'}</p>
           <p className="definition">{featured.definition}</p>
           <blockquote>{featured.example}<span className="bangla">{featured.exampleBangla}</span></blockquote>
           <Link className="text-link" to={`/word/${featured.id}`}>View full details <ArrowRight size={16} /></Link>

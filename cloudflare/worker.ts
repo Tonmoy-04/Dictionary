@@ -390,6 +390,14 @@ export default {
         VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(normalized_word) DO NOTHING`).bind(id, normalized, payload.word, JSON.stringify(payload), String(entry.category), String(entry.difficulty), Number(entry.aiQuality), 'AI Generated', normalized[0].toUpperCase(), null).run()
       return json({ saved: Number(insert.meta.changes || 0) > 0, source: 'gemini', entry: payload }, Number(insert.meta.changes || 0) > 0 ? 201 : 200, cors)
     }
+    if (url.pathname === '/api/content/audit' && request.method === 'GET') {
+      const total = await env.DB.prepare('SELECT COUNT(*) AS count FROM vocabulary').first<{ count: number }>()
+      const placeholder = await env.DB.prepare("SELECT COUNT(*) AS count FROM vocabulary WHERE payload LIKE '%বাংলা অর্থ%' OR payload LIKE '%A careful reader%' OR payload LIKE '%Meaning unavailable%' OR payload LIKE '%N/A%'").first<{ count: number }>()
+      const generic = await env.DB.prepare("SELECT COUNT(*) AS count FROM vocabulary WHERE payload LIKE '%A careful reader%' OR payload LIKE '%is used in context%'").first<{ count: number }>()
+      const learning = await env.DB.prepare('SELECT COUNT(*) AS count FROM learning_status').first<{ count: number }>()
+      const tests = await env.DB.prepare('SELECT COUNT(*) AS count FROM test_history').first<{ count: number }>()
+      return json({ total: total?.count || 0, placeholderEntries: placeholder?.count || 0, genericExamples: generic?.count || 0, learningRows: learning?.count || 0, testRows: tests?.count || 0 }, 200, cors)
+    }
     if (url.pathname === '/api/dictionary/lookup/stats') {
       const stats = await env.DB.prepare(`SELECT COUNT(*) AS requests,SUM(cache_hit) AS cache_hits,SUM(saved) AS saved,SUM(prompt_tokens) AS prompt_tokens,SUM(output_tokens) AS output_tokens,SUM(total_tokens) AS total_tokens,SUM(estimated_cost_usd) AS estimated_cost_usd FROM lookup_usage`).first()
       return json(stats || {}, 200, cors)
@@ -447,13 +455,13 @@ export default {
           const word = String(entry.word).trim().replace(/\s+/g, ' ')
           const normalized = normalizeWord(word)
           const existing = await env.DB.prepare('SELECT source FROM vocabulary WHERE normalized_word=?').bind(normalized).first<{ source: string }>()
-          if (existing?.source && ['AI Generated', 'Imported', 'Curated Seed'].includes(existing.source)) continue
+          if (existing?.source && ['AI Generated', 'Imported'].includes(existing.source)) continue
           const id = stableId(word)
-          const payload = { ...entry, id, word, source: 'Curated Seed', generationDate: new Date().toISOString() }
+          const payload = { ...entry, id, word, source: 'Verified Curated', qualityStatus: 'Verified', generationDate: new Date().toISOString() }
           await env.DB.prepare(`INSERT INTO vocabulary(id,normalized_word,word,payload,category,difficulty,confidence,source,letter,generation_week)
             VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(normalized_word) DO UPDATE SET
             payload=excluded.payload,word=excluded.word,category=excluded.category,difficulty=excluded.difficulty,confidence=excluded.confidence,
-            source='Curated Seed',letter=excluded.letter,generation_week=excluded.generation_week,updated_at=CURRENT_TIMESTAMP`).bind(id, normalized, word, JSON.stringify(payload), String(entry.category), String(entry.difficulty), Number(entry.aiQuality), 'Curated Seed', normalized[0].toUpperCase(), null).run()
+            source='Verified Curated',letter=excluded.letter,generation_week=excluded.generation_week,updated_at=CURRENT_TIMESTAMP`).bind(id, normalized, word, JSON.stringify(payload), String(entry.category), String(entry.difficulty), Number(entry.aiQuality), 'Verified Curated', normalized[0].toUpperCase(), null).run()
           accepted++
         }
         await env.DB.prepare(`INSERT INTO generation_jobs(id,week_id,status,target,provider) VALUES(?,?,?,?,?) ON CONFLICT(week_id) DO UPDATE SET status='running',provider='Gemini'`).bind(`curated-${isoWeek()}`, isoWeek(), 'running', 800, 'Gemini').run()
@@ -469,7 +477,7 @@ export default {
     if (url.pathname === '/api/admin/finalize-curated-seed' && request.method === 'POST') {
       const token = request.headers.get('X-Curation-Token')
       if (!env.CURATION_TOKEN || token !== env.CURATION_TOKEN) return json({ error: 'Unauthorized' }, 401, cors)
-      const result = await env.DB.prepare("SELECT COUNT(*) AS count FROM vocabulary WHERE source='Curated Seed'").first<{ count: number }>()
+      const result = await env.DB.prepare("SELECT COUNT(*) AS count FROM vocabulary WHERE source IN ('Curated Seed','Verified Curated')").first<{ count: number }>()
       const count = Number(result?.count || 0)
       if (count < 800) return json({ error: `Only ${count} curated entries exist; replacement was not finalized.` }, 409, cors)
       await env.DB.prepare("DELETE FROM vocabulary WHERE source='Seed'").run()

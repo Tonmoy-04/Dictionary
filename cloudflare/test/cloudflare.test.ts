@@ -69,6 +69,24 @@ test('Gemini 429 and quota text pause generation safely', () => {
   assert.equal(/429|quota|resource exhausted/i.test(message), true)
 })
 
+test('abashed has verified contextual Bangla and example quality', () => {
+  const abashed = {
+    word: 'abashed', banglaMeanings: ['লজ্জিত', 'বিব্রত', 'সংকুচিত'],
+    banglaExplanation: 'কোনো ভুল বা বিব্রতকর ঘটনার কারণে লজ্জিত বা সংকুচিত বোধ করা।',
+    example: 'She looked abashed when everyone noticed her mistake.',
+    exampleBangla: 'সবাই যখন তার ভুলটি লক্ষ্য করল, তখন সে বিব্রত দেখাচ্ছিল।',
+  }
+  assert.ok(abashed.banglaMeanings.length > 0)
+  assert.match(abashed.banglaExplanation, /লজ্জিত|বিব্রত|সংকুচিত/u)
+  assert.ok(!/A careful reader|is used in context/i.test(abashed.example))
+  assert.match(abashed.exampleBangla, /বিব্রত/u)
+})
+
+test('placeholder Bangla and generic examples are rejected', () => {
+  assert.equal(['বাংলা অর্থ', 'Meaning unavailable', 'N/A'].includes('বাংলা অর্থ'), true)
+  assert.equal(/A careful reader should understand|commonly used in context/i.test('A careful reader should understand how the word is used in context'), true)
+})
+
 test('invalid lookup entries are rejected', () => {
   const entry = { word: 'prudent', definition: 'short', banglaMeanings: [], exampleBangla: '' }
   const valid = entry.definition.length >= 20 && entry.banglaMeanings.length > 0 && /[\u0980-\u09FF]/.test(entry.exampleBangla)

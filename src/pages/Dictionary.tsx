@@ -4,6 +4,7 @@ import { ChevronRight, Download, LoaderCircle, Search, Upload } from 'lucide-rea
 import { Link } from 'react-router-dom'
 import { backupData, db, restoreData, validateBackupData } from '../database/db'
 import type { VocabularyWord } from '../types'
+import { meaningfulBanglaMeanings } from '../utils/vocabularyQuality'
 
 export default function Dictionary() {
   const words = useLiveQuery(() => db.vocabulary.toArray(), []) ?? []
@@ -143,7 +144,7 @@ export default function Dictionary() {
         <section className="lookup-result detail-card">
           <div className="section-heading"><div><span className="difficulty">{lookupResult.difficulty}</span><h2>{lookupResult.word}</h2></div><Link to={`/word/${lookupResult.id}`} className="text-link">Open details</Link></div>
           <p>{lookupResult.pronunciation} · {lookupResult.partOfSpeech}</p>
-          <p className="bangla daily-bangla">{lookupResult.banglaMeanings.join(', ')}</p>
+          <p className="bangla daily-bangla">{meaningfulBanglaMeanings(lookupResult.banglaMeanings).join(', ') || 'বাংলা অর্থ যাচাই করা হচ্ছে'}</p>
           <p>{lookupResult.definition}</p>
           {lookupResult.banglaExplanation && <p className="bangla">{lookupResult.banglaExplanation}</p>}
         </section>
@@ -155,7 +156,8 @@ export default function Dictionary() {
       <div className="word-list">
         {filtered.map((word: VocabularyWord) => {
           const record = statusMap.get(word.id)
-          return <Link to={`/word/${word.id}`} className="word-row" key={word.id}><div><div className="word-row-title"><strong>{word.word}</strong><span className={`status-dot ${record?.status?.toLowerCase() ?? 'new'}`} /></div><p className="bangla">{word.banglaMeanings.join(', ')}</p><small>{word.partOfSpeech} · {word.difficulty}</small></div><ChevronRight size={18} /></Link>
+          const meanings = meaningfulBanglaMeanings(word.banglaMeanings)
+          return <Link to={`/word/${word.id}`} className="word-row" key={word.id}><div><div className="word-row-title"><strong>{word.word}</strong><span className={`status-dot ${record?.status?.toLowerCase() ?? 'new'}`} /></div><p className="bangla">{meanings.length ? meanings.join(', ') : 'বাংলা অর্থ যাচাই করা হচ্ছে'}</p><small>{word.partOfSpeech} · {word.difficulty}</small></div><ChevronRight size={18} /></Link>
         })}
       </div>
     </div>

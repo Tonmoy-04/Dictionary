@@ -34,7 +34,7 @@ export interface VocabularyWord {
   difficulty: Difficulty
   category?: string
   aiQuality?: number
-  source?: 'AI Generated' | 'Imported' | 'Seed'
+  source?: 'AI Generated' | 'Imported' | 'Seed' | 'Curated Seed' | 'Verified Curated'
   generationDate?: string
 }
 

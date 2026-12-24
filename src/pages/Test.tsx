@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Clock3, RotateCcw } from 'lucide-react'
 import { db } from '../database/db'
 import type { TestAnswer, TestHistory, VocabularyWord } from '../types'
+import { meaningfulBanglaMeanings } from '../utils/vocabularyQuality'
 
 type Mode = 'Practice' | 'BCS' | 'IELTS'
 
@@ -46,8 +47,9 @@ export default function Test() {
       if (mode === 'IELTS') field = index % 3 === 0 ? 'synonym' : index % 3 === 1 ? 'antonym' : 'bangla'
       else if (mode === 'BCS') field = index % 3 === 0 ? 'synonym' : index % 3 === 1 ? 'antonym' : 'bangla'
       else field = (['bangla', 'synonym', 'antonym'] as const)[index % 3]
-      const options = optionsFor(word, pool, field)
-      const correctAnswer = field === 'bangla' ? word.banglaMeanings[0] : field === 'synonym' ? word.synonyms[0] : word.antonyms[0] || word.word
+      const banglaAnswer = meaningfulBanglaMeanings(word.banglaMeanings)[0]
+      const options = field === 'bangla' && !banglaAnswer ? [word.word, ...shuffle(pool.map((item) => meaningfulBanglaMeanings(item.banglaMeanings)[0]).filter((value): value is string => Boolean(value))).slice(0, 3)] : optionsFor(word, pool, field)
+      const correctAnswer = field === 'bangla' ? (banglaAnswer || word.word) : field === 'synonym' ? word.synonyms[0] : word.antonyms[0] || word.word
       const prefix = mode === 'IELTS' ? 'Academic context: choose the best ' + (field === 'bangla' ? 'meaning' : field) + ' for' : field === 'bangla' ? 'Choose the Bangla meaning of' : `Choose the ${field}`
       return { word, question: `${prefix} “${word.word}”`, options, correctAnswer }
     })

@@ -26,6 +26,7 @@ export async function syncGeneratedVocabulary() {
             pronunciation: String(entry.pronunciation || ''),
             partOfSpeech: String(entry.partOfSpeech),
             banglaMeanings: Array.isArray(entry.banglaMeanings) ? entry.banglaMeanings.map(String) : [],
+            banglaExplanation: typeof entry.banglaExplanation === 'string' ? entry.banglaExplanation : '',
             definition: String(entry.definition),
             example: String(entry.example),
             exampleBangla: String(entry.exampleBangla),
@@ -36,9 +37,32 @@ export async function syncGeneratedVocabulary() {
             difficulty: entry.difficulty as 'Beginner' | 'Intermediate' | 'Advanced',
             category: typeof entry.category === 'string' ? entry.category : undefined,
             aiQuality: typeof entry.aiQuality === 'number' ? entry.aiQuality : undefined,
-            source: 'AI Generated',
+            source: typeof entry.source === 'string' ? entry.source as 'AI Generated' | 'Imported' | 'Seed' | 'Curated Seed' | 'Verified Curated' : 'Seed',
             generationDate: typeof entry.generationDate === 'string' ? entry.generationDate : undefined,
           })
+          synced++
+        } else {
+          const corrected = {
+            id: String(entry.id),
+            word: String(entry.word),
+            pronunciation: String(entry.pronunciation || ''),
+            partOfSpeech: String(entry.partOfSpeech),
+            banglaMeanings: Array.isArray(entry.banglaMeanings) ? entry.banglaMeanings.map(String) : [],
+            banglaExplanation: typeof entry.banglaExplanation === 'string' ? entry.banglaExplanation : '',
+            definition: String(entry.definition),
+            example: String(entry.example),
+            exampleBangla: String(entry.exampleBangla),
+            forms: Array.isArray(entry.forms) ? entry.forms as unknown as WordForm[] : [],
+            synonyms: Array.isArray(entry.synonyms) ? entry.synonyms.map(String) : [],
+            antonyms: Array.isArray(entry.antonyms) ? entry.antonyms.map(String) : [],
+            tags: Array.isArray(entry.tags) ? entry.tags.map(String) : [],
+            difficulty: entry.difficulty as 'Beginner' | 'Intermediate' | 'Advanced',
+            category: typeof entry.category === 'string' ? entry.category : undefined,
+            aiQuality: typeof entry.aiQuality === 'number' ? entry.aiQuality : undefined,
+            source: typeof entry.source === 'string' ? entry.source as 'AI Generated' | 'Imported' | 'Seed' | 'Curated Seed' | 'Verified Curated' : undefined,
+            generationDate: typeof entry.generationDate === 'string' ? entry.generationDate : undefined,
+          }
+          await db.vocabulary.put(corrected)
           synced++
         }
       }

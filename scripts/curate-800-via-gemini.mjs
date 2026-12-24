@@ -8,17 +8,18 @@ const workerUrl = process.env.BCS_WORKER_URL || 'https://bcs-vocabulary-master.b
 const curationToken = process.env.CURATION_TOKEN
 if (!curationToken) throw new Error('CURATION_TOKEN is required')
 
-const existingSource = await fs.readFile('src/database/seed.ts', 'utf8')
-const rawMatch = existingSource.match(/const raw = `([\s\S]*?)`\n\nfunction slug/)
-const existingWords = rawMatch ? rawMatch[1].trim().split('\n').map((line) => line.split('|')[0]).filter(Boolean) : []
+const curatedSeedJson = await fs.readFile('public/data/vocabulary-1000.json', 'utf8')
+const curatedSeed = JSON.parse(curatedSeedJson)
+const rawMatch = null
+const existingWords = Array.isArray(curatedSeed) ? curatedSeed.map((entry) => entry.word).filter(Boolean) : []
 
 const priorityWords = `ability abolish abstract abundant accelerate accessible accommodate accurate achieve acknowledge adapt adequate administer admirable admit adopt advocate affect allocate ambiguity ample analyze ancestor anticipate appraise appropriate approximate arbitrary assemble assert assess asset assume attain attribute audience authority balance barrier benefit bias capable capacity category cautious cease compensate competent complex concede concise conclude condemn conduct confer consensus consequent conservative consistent constitute constraint consult contemporary context contract contrast contribute controversy conventional conviction cooperate coordinate credible crucial cultivate cumulative current debate decline dedicate demand demonstrate denote derive despair despite determine detrimental devote diminish discipline disclose discriminate dismiss dispute distinct distribute diverse domestic dominant drastic durable eliminate emphasis enable encounter endorse enhance enormous ensure entity equivalent establish estimate ethical evaluate evidence evolve exceed exclude explicit exploit expose external feasible fluctuate foster formulate fragile framework fundamental generate global gradual grant guarantee guideline hamper hazard identify illustrate immense implicit imply impose incentive inclusive incur incorporate indicate individual induce inevitable infer influence infrastructure inherent inhibit initial innovate inspect instance integral integrate integrity intellect intense interpret intervene intricate intrinsic investigate justify latent launch legislation levy liberal likewise literature magnitude maintain majority mandate manipulate mature medium migrate minimal mitigate modern modify monitor motive mutual negligible neutralise nominate notion notwithstanding observe obsolete obtain occupation occur opposite optimum option outcome outlook output overall obscure penetrate perceive persistent perspective phenomenon policy premise preserve prevalent primary priority proceed profound prominent promise proportion prospect protocol provide pursue qualify quantity radical rational react realise reinforce relevant reluctant remarkable remedy remote remove represent require reside resolve resource restore restrain retain reveal revise rigid rival role scenario scholar scope sequence severe simulate solemn substantial substitute sufficient suspect sustain symbol systematic tangible tedious tenacious terminate tolerate transparent trend versatile viable volatile vulnerable warrant wholesome xenophobia yield youthful zenith zest`.split(/\s+/)
 
 const candidateWords = [...new Set([...existingWords, ...priorityWords, ...(wordnet.list ? wordnet.list() : [])])]
   .map((word) => String(word).trim().replace(/\s+/g, ' ').toLowerCase())
   .filter((word) => /^[a-z][a-z '-]{3,14}$/.test(word))
-const words = candidateWords.slice(0, 800)
-if (words.length < 800) throw new Error(`Only ${words.length} validated candidates are available`)
+const words = candidateWords.slice(0, 1000)
+if (words.length < 1000) throw new Error(`Only ${words.length} validated candidates are available`)
 
 const categoryAt = (index) => {
   if (index < 240) return 'BCS and competitive examination vocabulary'
@@ -32,7 +33,7 @@ const categoryAt = (index) => {
 const accepted = []
 const rejected = []
 const startBatch = Number(process.env.CURATION_START_BATCH || 0)
-const endBatch = Number(process.env.CURATION_END_BATCH || 40)
+const endBatch = Number(process.env.CURATION_END_BATCH || 50)
 for (let batchIndex = startBatch, offset = startBatch * 20; batchIndex < endBatch && offset < words.length; batchIndex++, offset += 20) {
   const batch = words.slice(offset, offset + 20).map((word, index) => ({ word, category: categoryAt(offset + index) }))
   const controller = new AbortController()
@@ -61,7 +62,7 @@ for (let batchIndex = startBatch, offset = startBatch * 20; batchIndex < endBatc
       word: String(entry.word || batch[index]?.word || '').trim(),
       forms: Array.isArray(entry.forms) ? entry.forms.map((form) => typeof form === 'string' ? { word: form, partOfSpeech: '', banglaMeaning: '' } : form) : [],
       category: categoryAt(offset + index),
-      source: 'Curated Seed',
+      source: 'Verified Curated',
     }))
     accepted.push(...normalizedEntries)
   }
