@@ -1,0 +1,114 @@
+diff --git a/cloudflare/worker.ts b/cloudflare/worker.ts
+index ebc8ba0..f2fdd6f 100644
+--- a/cloudflare/worker.ts
++++ b/cloudflare/worker.ts
+@@ -353,6 +353,25 @@ async function boundedGeneration(env: Env) {
+   return json({ weekId: week, status, published, target: 300 })
+ }
+ 
++async function dailyWords(env: Env) {
++  const letter = letters[Math.floor(Date.now() / 86400000) % 23]
++  const rows = await env.DB.prepare('SELECT normalized_word FROM vocabulary WHERE letter=?').bind(letter).all<{ normalized_word: string }>()
++  const taken = new Set((rows.results || []).map((row) => row.normalized_word))
++  const prompt = `Generate 20 English vocabulary entries starting with ${letter} for Bangladesh BCS exam preparation, category "${categories[0]}", with Bangla meanings and example translation. Exclude: ${[...taken].join(', ')}.`
++  const { parsed } = await geminiGenerate(env, prompt, { type: 'object', required: ['entries'], properties: { entries: { type: 'array', items: lookupSchema() } } })
++  let added = 0
++  for (const entry of (parsed.entries || []) as any[]) {
++    const normalized = normalizeWord(String(entry?.word || ''))
++    if (added >= 10 || taken.has(normalized) || !normalized.startsWith(letter.toLowerCase()) || !validLookupEntry(entry, normalized)) continue
++    const id = stableId(normalized)
++    const payload = { ...entry, id, source: 'AI Generated', generationDate: new Date().toISOString() }
++    const result = await env.DB.prepare(`INSERT OR IGNORE INTO vocabulary(id,normalized_word,word,payload,category,difficulty,confidence,source,letter)
++      VALUES(?,?,?,?,?,?,?,?,?)`).bind(id, normalized, String(entry.word).trim(), JSON.stringify(payload), categories[0], String(entry.difficulty), Number(entry.aiQuality), 'AI Generated', letter).run()
++    added += Number(result.meta.changes || 0)
++  }
++  console.log(`Daily words added: ${added}`)
++}
++
+ export default {
+   async fetch(request: Request, env: Env) {
+     const url = new URL(request.url)
+@@ -407,7 +426,7 @@ export default {
+       const since = url.searchParams.get('since') || '1970-01-01T00:00:00.000Z'
+       const cursor = url.searchParams.get('cursor') || ''
+       const limit = Math.min(Number(url.searchParams.get('limit') || 100), 500)
+-      const rows = await env.DB.prepare('SELECT id,payload,updated_at FROM vocabulary WHERE updated_at>=? AND id>? ORDER BY updated_at ASC,id ASC LIMIT ?').bind(since, cursor, limit).all<{ id: string; payload: string; updated_at: string }>()
++      const rows = await env.DB.prepare('SELECT id,payload,updated_at FROM vocabulary WHERE updated_at>=? AND id>? ORDER BY id ASC LIMIT ?').bind(since, cursor, limit).all<{ id: string; payload: string; updated_at: string }>()
+       const entries = (rows.results || []).map((row) => ({ ...JSON.parse(row.payload), id: row.id, publishedAt: row.updated_at }))
+       const nextCursor = entries.length === limit ? entries[entries.length - 1].id : null
+       return json({ entries, nextCursor, serverTime: new Date().toISOString() }, 200, cors)
+@@ -540,6 +559,6 @@ export default {
+   },
+ 
+   async scheduled(_event: ScheduledEvent, env: Env) {
+-    await boundedGeneration(env)
++    await dailyWords(env)
+   },
+ } satisfies ExportedHandler<Env>
+diff --git a/scripts/expand-bcs.mjs b/scripts/expand-bcs.mjs
+new file mode 100644
+index 0000000..94b783f
+--- /dev/null
++++ b/scripts/expand-bcs.mjs
+@@ -0,0 +1,49 @@
++// Usage (after repair-bangla.mjs): GEMINI_API_KEY=... node scripts/expand-bcs.mjs   (re-run to resume)
++import fs from 'node:fs/promises'
++
++const KEY = process.env.GEMINI_API_KEY
++if (!KEY) throw new Error('Set GEMINI_API_KEY')
++const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
++const FILES = ['public/data/vocabulary-1000.json', 'src/data/vocabulary-1000.json']
++const TARGET = 3000
++const bangla = (s) => typeof s === 'string' && /[\u0980-\u09FF]/.test(s)
++const entries = JSON.parse(await fs.readFile(FILES[0], 'utf8'))
++if (entries.some((e) => e.banglaMeanings.includes('বাংলা অর্থ'))) throw new Error('Run repair-bangla.mjs first')
++const seen = new Set(entries.map((e) => e.word.toLowerCase()))
++const letters = 'ABCDEFGHIJKLMNOPQRSTUVW'
++
++for (let turn = 0, failures = 0; entries.length < TARGET && failures < 10; turn++) {
++  const letter = letters[turn % letters.length]
++  const taken = [...seen].filter((w) => w[0] === letter.toLowerCase())
++  const prompt = `List 25 English words starting with "${letter}" that matter for Bangladesh BCS exam vocabulary (synonyms, antonyms, previous-year style words). Exclude: ${taken.join(', ')}.
++Return a JSON array of {word, partOfSpeech, banglaMeanings: string[], banglaExplanation, definition (English), example, exampleBangla, synonyms: string[], antonyms: string[]}.`
++  let added = 0
++  try {
++    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY },
++      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } }),
++    })
++    if (!res.ok) throw new Error(`Gemini ${res.status}`)
++    for (const e of JSON.parse((await res.json()).candidates[0].content.parts[0].text)) {
++      const word = String(e.word || '').trim().toLowerCase()
++      if (entries.length >= TARGET || seen.has(word) || !/^[a-z][a-z -]+$/.test(word)) continue
++      if (!e.banglaMeanings?.length || !e.banglaMeanings.every(bangla) || !bangla(e.exampleBangla) || !e.definition || !e.example) continue
++      seen.add(word)
++      added++
++      entries.push({ ...e, word, id: word.replaceAll(' ', '-'), normalized_word: word, pronunciation: '', forms: [], synonyms: e.synonyms || [], antonyms: e.antonyms || [],
++        tags: ['BCS'], difficulty: 'Intermediate', category: 'BCS and Bangladesh competitive exams', aiQuality: 85, source: 'Seed', generationDate: new Date().toISOString() })
++    }
++    for (const file of FILES) await fs.writeFile(file, JSON.stringify(entries))
++  } catch (error) {
++    console.error(error.message)
++  }
++  failures = added ? 0 : failures + 1
++  console.log(`${entries.length}/${TARGET}`)
++  await new Promise((r) => setTimeout(r, 6000))
++}
++
++const q = (s) => `'${String(s).replaceAll("'", "''")}'`
++if (entries.length < TARGET) console.log('Not finished yet: run again.')
++else await fs.writeFile('migrations/0004_expand_bcs.sql', entries.slice(1000).map((e) =>
++  `INSERT OR IGNORE INTO vocabulary(id,normalized_word,word,payload,category,difficulty,confidence,source,letter) VALUES(${[e.id, e.normalized_word, e.word, JSON.stringify(e), e.category, e.difficulty].map(q).join(',')},85,'Seed',${q(e.word[0].toUpperCase())});`).join('\n') + '\n')
+diff --git a/vite.config.ts b/vite.config.ts
+index 4a038ee..c94ce46 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -30,6 +30,7 @@ export default defineConfig({
+       },
+       workbox: {
+         globPatterns: ['**/*.{js,css,html,svg,png,json,woff,woff2,ttf}'],
++        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+         navigateFallback: '/index.html',
+         navigateFallbackDenylist: [/\.(?:png|jpg|jpeg|svg|ico|json)$/],
+         cleanupOutdatedCaches: true,

@@ -250,6 +250,8 @@ if (normalizedUnique.size !== 1000) throw new Error('Duplicate normalized words 
 
 await fs.mkdir(path.resolve('src/data'), { recursive: true })
 await fs.mkdir(path.resolve('public/data'), { recursive: true })
+const broken = output.filter((e) => e.banglaMeanings.includes(banglaWordFallback))
+if (broken.length) throw new Error(`${broken.length} entries have no Bangla meaning; nothing written`)
 const seedJson = JSON.stringify(output, null, 2)
 await fs.writeFile(path.resolve('src/data/vocabulary-1000.json'), seedJson, 'utf8')
 await fs.writeFile(path.resolve('public/data/vocabulary-1000.json'), seedJson, 'utf8')

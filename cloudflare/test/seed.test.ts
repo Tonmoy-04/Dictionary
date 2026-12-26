@@ -12,16 +12,16 @@ const categoryTargets = {
 
 test('initial 1000-word JSON exists and is unique', async () => {
   const entries = JSON.parse(await fs.readFile('public/data/vocabulary-1000.json', 'utf8')) as Array<Record<string, unknown>>
-  assert.equal(entries.length, 1000)
+  assert.ok(entries.length >= 1000)
   const normalized = entries.map((entry) => String(entry.normalized_word || entry.word).trim().replace(/\s+/g, ' ').toLowerCase())
-  assert.equal(new Set(normalized).size, 1000)
+  assert.equal(new Set(normalized).size, entries.length)
   assert.ok(entries.every((entry) => typeof entry.word === 'string' && typeof entry.definition === 'string'))
 })
 
 test('initial seed category totals match the requested distribution', async () => {
   const entries = JSON.parse(await fs.readFile('public/data/vocabulary-1000.json', 'utf8')) as Array<{ category: string }>
   const counts: Record<string, number> = {}
-  for (const entry of entries) counts[entry.category] = (counts[entry.category] || 0) + 1
+  for (const entry of entries.slice(0, 1000)) counts[entry.category] = (counts[entry.category] || 0) + 1
   for (const [category, target] of Object.entries(categoryTargets)) assert.equal(counts[category], target)
 })
 

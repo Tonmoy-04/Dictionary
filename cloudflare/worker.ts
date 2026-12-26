@@ -188,6 +188,7 @@ function validLookupEntry(entry: any, requestedWord: string) {
   if (normalizeWord(String(entry.word || '')) !== normalizeWord(requestedWord)) return false
   if (typeof entry.definition !== 'string' || entry.definition.length < 20) return false
   if (!Array.isArray(entry.banglaMeanings) || entry.banglaMeanings.length === 0) return false
+  if (!entry.banglaMeanings.every((m: unknown) => typeof m === 'string' && /[\u0980-\u09FF]/.test(m))) return false
   if (typeof entry.exampleBangla !== 'string' || entry.exampleBangla.length < 10) return false
   if (!/[\u0980-\u09FF]/.test(entry.exampleBangla)) return false
   if (!Number.isInteger(entry.aiQuality) || entry.aiQuality < 70) return false
@@ -352,6 +353,25 @@ async function boundedGeneration(env: Env) {
   return json({ weekId: week, status, published, target: 300 })
 }
 
+async function dailyWords(env: Env) {
+  const letter = letters[Math.floor(Date.now() / 86400000) % 23]
+  const rows = await env.DB.prepare('SELECT normalized_word FROM vocabulary WHERE letter=?').bind(letter).all<{ normalized_word: string }>()
+  const taken = new Set((rows.results || []).map((row) => row.normalized_word))
+  const prompt = `Generate 20 English vocabulary entries starting with ${letter} for Bangladesh BCS exam preparation, category "${categories[0]}", with Bangla meanings and example translation. Exclude: ${[...taken].join(', ')}.`
+  const { parsed } = await geminiGenerate(env, prompt, { type: 'object', required: ['entries'], properties: { entries: { type: 'array', items: lookupSchema() } } })
+  let added = 0
+  for (const entry of (parsed.entries || []) as any[]) {
+    const normalized = normalizeWord(String(entry?.word || ''))
+    if (added >= 10 || taken.has(normalized) || !normalized.startsWith(letter.toLowerCase()) || !validLookupEntry(entry, normalized)) continue
+    const id = stableId(normalized)
+    const payload = { ...entry, id, source: 'AI Generated', generationDate: new Date().toISOString() }
+    const result = await env.DB.prepare(`INSERT OR IGNORE INTO vocabulary(id,normalized_word,word,payload,category,difficulty,confidence,source,letter)
+      VALUES(?,?,?,?,?,?,?,?,?)`).bind(id, normalized, String(entry.word).trim(), JSON.stringify(payload), categories[0], String(entry.difficulty), Number(entry.aiQuality), 'AI Generated', letter).run()
+    added += Number(result.meta.changes || 0)
+  }
+  console.log(`Daily words added: ${added}`)
+}
+
 export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url)
@@ -406,7 +426,7 @@ export default {
       const since = url.searchParams.get('since') || '1970-01-01T00:00:00.000Z'
       const cursor = url.searchParams.get('cursor') || ''
       const limit = Math.min(Number(url.searchParams.get('limit') || 100), 500)
-      const rows = await env.DB.prepare('SELECT id,payload,updated_at FROM vocabulary WHERE updated_at>=? AND id>? ORDER BY updated_at ASC,id ASC LIMIT ?').bind(since, cursor, limit).all<{ id: string; payload: string; updated_at: string }>()
+      const rows = await env.DB.prepare('SELECT id,payload,updated_at FROM vocabulary WHERE updated_at>=? AND id>? ORDER BY id ASC LIMIT ?').bind(since, cursor, limit).all<{ id: string; payload: string; updated_at: string }>()
       const entries = (rows.results || []).map((row) => ({ ...JSON.parse(row.payload), id: row.id, publishedAt: row.updated_at }))
       const nextCursor = entries.length === limit ? entries[entries.length - 1].id : null
       return json({ entries, nextCursor, serverTime: new Date().toISOString() }, 200, cors)
@@ -539,6 +559,6 @@ export default {
   },
 
   async scheduled(_event: ScheduledEvent, env: Env) {
-    await boundedGeneration(env)
+    await dailyWords(env)
   },
 } satisfies ExportedHandler<Env>

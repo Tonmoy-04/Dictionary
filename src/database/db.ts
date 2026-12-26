@@ -27,7 +27,10 @@ export const db = new VocabularyDatabase()
 export async function mergeSeedVocabulary(words: VocabularyWord[]) {
   await db.transaction('rw', db.vocabulary, async () => {
     for (const word of words) {
-      if (!(await db.vocabulary.get(word.id))) await db.vocabulary.add(word)
+      const existing = await db.vocabulary.get(word.id)
+      // Replace entries cached with the old placeholder meaning
+      if (!existing) await db.vocabulary.add(word)
+      else if (existing.banglaMeanings.includes('বাংলা অর্থ')) await db.vocabulary.put(word)
     }
   })
 }
