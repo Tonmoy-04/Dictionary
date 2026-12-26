@@ -357,7 +357,7 @@ async function dailyWords(env: Env) {
   const letter = letters[Math.floor(Date.now() / 86400000) % 23]
   const rows = await env.DB.prepare('SELECT normalized_word FROM vocabulary WHERE letter=?').bind(letter).all<{ normalized_word: string }>()
   const taken = new Set((rows.results || []).map((row) => row.normalized_word))
-  const prompt = `Generate 20 English vocabulary entries starting with ${letter} for Bangladesh BCS exam preparation, category "${categories[0]}", with Bangla meanings and example translation. Exclude: ${[...taken].join(', ')}.`
+  const prompt = `Generate 20 English vocabulary entries starting with ${letter} for Bangladesh BCS exam preparation, category "${categories[0]}", with Bangla meanings and example translation. In forms, list real forms of the word in other parts of speech, each with a Bangla meaning. Exclude: ${[...taken].join(', ')}.`
   const { parsed } = await geminiGenerate(env, prompt, { type: 'object', required: ['entries'], properties: { entries: { type: 'array', items: lookupSchema() } } })
   let added = 0
   for (const entry of (parsed.entries || []) as any[]) {

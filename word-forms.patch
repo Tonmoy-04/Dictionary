@@ -1,0 +1,89 @@
+diff --git a/.gitignore b/.gitignore
+index 553ad3f..73a5d8e 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -27,3 +27,4 @@ dist-ssr
+ *.sln
+ *.sw?
+ repair-progress.json
++forms-progress.json
+diff --git a/cloudflare/worker.ts b/cloudflare/worker.ts
+index f2fdd6f..c87ed56 100644
+--- a/cloudflare/worker.ts
++++ b/cloudflare/worker.ts
+@@ -357,7 +357,7 @@ async function dailyWords(env: Env) {
+   const letter = letters[Math.floor(Date.now() / 86400000) % 23]
+   const rows = await env.DB.prepare('SELECT normalized_word FROM vocabulary WHERE letter=?').bind(letter).all<{ normalized_word: string }>()
+   const taken = new Set((rows.results || []).map((row) => row.normalized_word))
+-  const prompt = `Generate 20 English vocabulary entries starting with ${letter} for Bangladesh BCS exam preparation, category "${categories[0]}", with Bangla meanings and example translation. Exclude: ${[...taken].join(', ')}.`
++  const prompt = `Generate 20 English vocabulary entries starting with ${letter} for Bangladesh BCS exam preparation, category "${categories[0]}", with Bangla meanings and example translation. In forms, list real forms of the word in other parts of speech, each with a Bangla meaning. Exclude: ${[...taken].join(', ')}.`
+   const { parsed } = await geminiGenerate(env, prompt, { type: 'object', required: ['entries'], properties: { entries: { type: 'array', items: lookupSchema() } } })
+   let added = 0
+   for (const entry of (parsed.entries || []) as any[]) {
+diff --git a/scripts/add-forms.mjs b/scripts/add-forms.mjs
+new file mode 100644
+index 0000000..120206c
+--- /dev/null
++++ b/scripts/add-forms.mjs
+@@ -0,0 +1,49 @@
++// Usage: GEMINI_API_KEY=... node scripts/add-forms.mjs   (re-run to resume)
++import fs from 'node:fs/promises'
++
++const KEY = process.env.GEMINI_API_KEY
++if (!KEY) throw new Error('Set GEMINI_API_KEY')
++const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
++const FILES = ['public/data/vocabulary-1000.json', 'src/data/vocabulary-1000.json']
++const PROGRESS = 'forms-progress.json'
++const entries = JSON.parse(await fs.readFile(FILES[0], 'utf8'))
++const done = JSON.parse(await fs.readFile(PROGRESS, 'utf8').catch(() => '{}'))
++const pending = entries.filter((e) => !done[e.id])
++
++for (let i = 0; i < pending.length; i += 40) {
++  const batch = pending.slice(i, i + 40)
++  const prompt = `For each English word, list its real, standard forms in OTHER parts of speech (noun, verb, adjective, adverb), from the same word family.
++Never invent a word. Do not include the word itself or plurals. Use an empty list if there are none.
++Return a JSON array of {word, forms: [{word, partOfSpeech, banglaMeaning}]}, one item per input word.
++Words: ${JSON.stringify(batch.map((e) => ({ word: e.word, partOfSpeech: e.partOfSpeech })))}`
++  try {
++    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY },
++      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } }),
++    })
++    if (res.status === 429) { console.log('Quota limit (429). Run again later.'); break }
++    if (!res.ok) throw new Error(`Gemini ${res.status}`)
++    for (const item of JSON.parse((await res.json()).candidates[0].content.parts[0].text)) {
++      const target = batch.find((e) => e.word.toLowerCase() === String(item.word).toLowerCase())
++      if (!target || !Array.isArray(item.forms)) continue
++      done[target.id] = item.forms.filter((f) => f?.word && f.partOfSpeech && /[\u0980-\u09FF]/.test(f.banglaMeaning)
++        && f.word.toLowerCase() !== target.word.toLowerCase())
++    }
++    await fs.writeFile(PROGRESS, JSON.stringify(done))
++  } catch (error) {
++    console.error(error.message)
++  }
++  console.log(`${entries.filter((e) => done[e.id]).length}/${entries.length}`)
++  await new Promise((r) => setTimeout(r, 6000))
++}
++
++const left = entries.filter((e) => !done[e.id]).length
++if (left) console.log(`${left} words left. No migration written yet.`)
++else {
++  for (const file of FILES) await fs.writeFile(file, JSON.stringify(entries.map((e) => ({ ...e, forms: done[e.id] }))))
++  const q = (s) => `'${String(s).replaceAll("'", "''")}'`
++  await fs.writeFile('migrations/0005_word_forms.sql', entries.filter((e) => done[e.id].length).map((e) =>
++    `UPDATE vocabulary SET payload=json_set(payload,'$.forms',json(${q(JSON.stringify(done[e.id]))})), updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE normalized_word=${q(e.normalized_word || e.word.toLowerCase())};`).join('\n') + '\n')
++  console.log('Done.')
++}
+diff --git a/src/database/db.ts b/src/database/db.ts
+index 1c6e3c1..f9a750f 100644
+--- a/src/database/db.ts
++++ b/src/database/db.ts
+@@ -31,6 +31,7 @@ export async function mergeSeedVocabulary(words: VocabularyWord[]) {
+       // Replace entries cached with the old placeholder meaning
+       if (!existing) await db.vocabulary.add(word)
+       else if (existing.banglaMeanings.includes('বাংলা অর্থ')) await db.vocabulary.put(word)
++      else if (!existing.forms?.length && word.forms?.length) await db.vocabulary.update(word.id, { forms: word.forms })
+     }
+   })
+ }

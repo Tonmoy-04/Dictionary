@@ -27,3 +27,4 @@ dist-ssr
 *.sln
 *.sw?
 repair-progress.json
+forms-progress.json

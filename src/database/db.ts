@@ -31,6 +31,7 @@ export async function mergeSeedVocabulary(words: VocabularyWord[]) {
       // Replace entries cached with the old placeholder meaning
       if (!existing) await db.vocabulary.add(word)
       else if (existing.banglaMeanings.includes('বাংলা অর্থ')) await db.vocabulary.put(word)
+      else if (!existing.forms?.length && word.forms?.length) await db.vocabulary.update(word.id, { forms: word.forms })
     }
   })
 }
